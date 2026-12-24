@@ -1,2 +1,9 @@
 .DS_Store
 node_modules/
+__pycache__/
+unreal/GTA7Dublin/Binaries/
+unreal/GTA7Dublin/Intermediate/
+unreal/GTA7Dublin/Saved/
+unreal/GTA7Dublin/DerivedDataCache/
+unreal/GTA7Dublin/Content/
+unreal/build/

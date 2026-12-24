@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GTA: Dublin harness</title>
+<link rel="stylesheet" href="../css/app.css">
+<link rel="stylesheet" href="../css/gta.css">
+<style>
+  html, body { height: 100%; margin: 0; }
+  .rig { display: flex; height: 100vh; }
+  .rig > .panel { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #hdrs { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hdrs"><div id="hdrA"></div><div id="hdrB"></div></div>
+<div class="rig" id="rig"></div>
+<script type="module">
+// Drives GTA through the in-memory PeerJS stand-in, no broker needed.
+//   ?solo=1               host only (default: host and joiner side by side)
+//   ?car=1                a car parked beside the spawn, for driving tests
+//   ?hour=0.25            pin the time of day: 0 dawn, 0.25 noon, 0.5 dusk, 0.75 midnight
+//   ?rain=1               pour it down (with ?view)
+//   ?loot=1               guns and a stab vest at your feet
+//   ?room=chipper         start inside, at the counter (any id in rooms.js)
+//   ?at=x,y               or anywhere else
+//   ?cash=5000            with that much money (saves are kept in memory here,
+//                         so your real one is never touched)
+//   ?job=heat             any mission id, with its marker at your feet
+//   window.fps(ms)        average frames per second over that long
+//   ?view=x,y,yaw[,car]   no game at all: just the city, with the camera there,
+//                         a line-up of cars and people, and nothing moving
+// window.ready flips to true once there is something worth looking at.
+import { install } from './fake-peer.js';
+install();
+window.fps = (ms) => new Promise((done) => { let n = 0; const t0 = performance.now(); const f = (t) => { n += 1; if (t - t0 > ms) done(+(n * 1000 / (t - t0)).toFixed(1)); else requestAnimationFrame(f); }; requestAnimationFrame(f); });
+const q = new URLSearchParams(location.search);
+const rig = document.getElementById('rig');
+const panel = () => {
+  const d = document.createElement('div');
+  d.id = 'panel-gta'; d.className = 'panel';
+  rig.appendChild(d);
+  return d;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function waitFor(fn, what, ms = 30000) {
+  const t0 = performance.now();
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (performance.now() - t0 > ms) throw new Error('timed out waiting for ' + what);
+    await sleep(30);
+  }
+}
+
+{                                 // saves live and die with this page
+  const mem = new Map(q.get('cash') ? [['meridian.gta.save', JSON.stringify({ money: +q.get('cash'), owned: +(q.get('owned') || 0), ammo: [0, 200, 40, 4, 200, 1] })]] : []);
+  Storage.prototype.getItem = (k) => mem.get(k) ?? null;
+  Storage.prototype.setItem = (k, v) => { mem.set(k, String(v)); };
+  Storage.prototype.removeItem = (k) => { mem.delete(k); };
+  window.saves = mem;
+}
+
+if (q.get('hour')) {              // the sky reads the wall clock; hold it still
+  const DAY = 600000, at = Math.floor(Date.now() / DAY) * DAY + +q.get('hour') * DAY;
+  Date.now = () => at;
+}
+
+if (q.get('view')) {
+  const { loadArt, createWorld } = await import('../js/games/gta/world.js');
+  const [x, y, yaw, car] = q.get('view').split(',').map(Number);
+  const p = panel();
+  p.innerHTML = '<div class="city"><div class="viewport"><canvas class="gl"></canvas></div></div>';
+  const w = createWorld(await loadArt(), p.querySelector('.gl'), p.querySelector('.viewport'));
+  window.world = w;
+  const at = (f, s) => [x + Math.cos(yaw) * f - Math.sin(yaw) * s, y + Math.sin(yaw) * f + Math.cos(yaw) * s];
+  const me = w.makePerson(0, { top: 0xe5484d });
+  const mine = car ? w.makeCar(0, 1, 3) : null;
+  const cars = [0, 1, 2, 3, 4, 5].map((m) => w.makeCar(0, m, m)).concat(w.makeCar(1, 0), w.makeCar(0, 6), w.makeCar(2, 0));
+  const folk = [0, 1, 2, 3, 4, 5].map((i) => w.makePerson(i + 3)).concat(w.makePerson(0, { cop: true }));
+  if (q.get('rain')) w.weather = +q.get('rain');
+  if (q.get('pitch')) w.look(0, +q.get('pitch') - 0.24, performance.now());
+  let last = performance.now(), n = 0;
+  const frame = (ts) => {
+    requestAnimationFrame(frame);
+    const dt = Math.min(120, ts - last); last = ts;
+    const f = { x, y, yaw, speed: 0, car: !!car, aiming: !!q.get('aim'), gun: +(q.get('gun') || 0) };
+    w.begin(f, ts);
+    me.g.visible = !car;
+    w.updatePerson(me, f, ts, dt);
+    if (mine) w.updateCar(mine, { x, y, yaw, speed: 0, hp: 100, driven: true }, ts, dt);
+    cars.forEach((c, i) => {
+      const [cx, cy] = at(70 + (i >> 1) * 62, i % 2 ? 34 : -34);
+      w.updateCar(c, { x: cx, y: cy, yaw: yaw + (i % 2 ? 0 : Math.PI), speed: 0, hp: 100, driven: true }, ts, dt);
+    });
+    folk.forEach((p2, i) => { const [px, py] = at(45 + i * 16, 62); w.updatePerson(p2, { x: px, y: py, yaw: yaw + Math.PI, gun: i % 4, aiming: i > 3 }, ts, dt); });
+    w.setMission(null, false, ts);
+    w.setItems([['a', 'health'], ['b', 'armour'], ['c', 'cash'], ['d', 'smg'], ['e', 'rpg']].map(([k, n], i) => [k, n, ...at(38 + i * 14, -58)]), ts);
+    if (q.get('heli')) { const [hx, hy] = at(150, 20); w.setHeli({ x: hx, y: hy, yaw, tx: at(90, 0)[0], ty: at(90, 0)[1] }, ts, dt); }
+    w.render(f, ts, dt);
+    if ((n += 1) === 40) window.ready = true;
+  };
+  requestAnimationFrame(frame);
+} else {
+  if (q.get('car')) {             // ?car=1: leave the keys in one beside the spawn
+    const { PARKED, spawnPoint } = await import('../js/games/gta/city.js');
+    const a = spawnPoint(0), b = spawnPoint(1);
+    PARKED[0] = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 30, yaw: -Math.PI / 2 };
+  }
+  const CITY = await import('../js/games/gta/city.js'), at = CITY.spawnPoint(0);
+  if (q.get('loot')) ['smg', 'shotgun', 'rpg', 'armour'].forEach((k, i) => { CITY.CRATES[i] = [k, at.x + i * 4, at.y]; });
+  if (q.get('job')) CITY.MISSION_DEFS.find((d) => d.id === q.get('job')).marker = { x: at.x, y: at.y };
+  const RULES = await import('../js/games/gta/rules.js');
+  window.R = RULES; window.CITY = CITY;
+  // You wake up at home, so being anywhere is a matter of owning a flat there.
+  const flat = CITY.ROOMS.find((r) => r.id === 'flat'), bed = flat.spot;
+  const start = q.get('room') ? CITY.ROOMS.find((r) => r.id === q.get('room')).spot : q.get('at') ? { x: +q.get('at').split(',')[0], y: +q.get('at').split(',')[1] } : null;
+  if (start) {
+    flat.spot = start;
+    const s = JSON.parse(localStorage.getItem('meridian.gta.save')) ?? { money: 0, owned: 0 };
+    localStorage.setItem('meridian.gta.save', JSON.stringify({ ...s, owned: s.owned | 1 << RULES.ESTATE.indexOf(flat) }));
+  }
+  const gta = (await import('../js/games/gta/index.js')).default;
+  const A = panel();
+  gta.init(A, document.getElementById('hdrA'));
+  gta.onShow();
+  A.querySelector('.name').value = 'Callum';
+  A.querySelector('.create').click();
+  await waitFor(() => A.querySelector('.codeval')?.textContent?.length === 5, 'room code');
+  let B = null;
+  if (q.get('solo') !== '1') {
+    B = panel();
+    gta.init(B, document.getElementById('hdrB'));
+    gta.onShow();
+    B.querySelector('.name').value = 'Byrne';
+    B.querySelector('.codein').value = A.querySelector('.codeval').textContent;
+    B.querySelector('.join').click();
+    await waitFor(() => A.querySelector('.seats')?.children.length === 2, 'joiner in the room');
+  }
+  A.querySelector('.start').click();
+  flat.spot = bed;
+  for (const p of [A, B]) if (p) await waitFor(() => p.querySelector('.loading')?.hidden, 'the city');
+  window.ready = true;
+}
+</script>
+</body>
+</html>

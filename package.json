@@ -7,6 +7,6 @@
   "scripts": {
     "start": "npx --yes serve@14 -l 8080 .",
     "test:levels": "node test/bros-reach.mjs",
-    "test": "node --test test/rules.test.mjs test/uno.test.mjs test/xo.test.mjs test/chess.test.mjs test/checkers.test.mjs test/snake.test.mjs test/flappy.test.mjs test/impostor.test.mjs test/bros.test.mjs test/gta.test.mjs test/sims.test.mjs test/doctext.test.mjs test/openai.test.mjs test/srs.test.mjs test/pdflines.test.mjs test/export.test.mjs"
+    "test": "node --test test/rules.test.mjs test/uno.test.mjs test/xo.test.mjs test/chess.test.mjs test/checkers.test.mjs test/snake.test.mjs test/flappy.test.mjs test/impostor.test.mjs test/bros.test.mjs test/gta.test.mjs test/gta-indoors.test.mjs test/sims.test.mjs test/doctext.test.mjs test/openai.test.mjs test/srs.test.mjs test/pdflines.test.mjs test/export.test.mjs"
   }
 }
